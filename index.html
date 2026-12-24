@@ -1,0 +1,1274 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Absensi Wajah Siswa — PWA</title>
+  <meta name="theme-color" content="#0284C7">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Google Font: Plus Jakarta Sans -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <!-- Face-API.js (Client-side Face Detection & Recognition) -->
+  <script src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
+
+  <!-- Manifest PWA via Data URI -->
+  <link rel="manifest" id="pwa-manifest" href="">
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Plus Jakarta Sans"', 'sans-serif'],
+          },
+          colors: {
+            brand: {
+              sky: '#0284C7',
+              bg: '#E0F2FE',
+              amber: '#F59E0B',
+              cyan: '#06B6D4',
+              purple: '#A855F7',
+              green: '#22C55E',
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    body {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      background-color: #E2E8F0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    /* Animasi Scan Beam pada Kamera Live */
+    @keyframes scanLine {
+      0% { top: 8%; opacity: 0.2; }
+      50% { top: 88%; opacity: 1; }
+      100% { top: 8%; opacity: 0.2; }
+    }
+    .animate-scan-line {
+      animation: scanLine 2.4s ease-in-out infinite;
+    }
+
+    /* Hide scrollbar cleanly */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+
+    /* Mirror video preview for front camera friendliness */
+    video.mirror {
+      transform: scaleX(-1);
+    }
+    canvas.mirror {
+      transform: scaleX(-1);
+    }
+  </style>
+</head>
+<body class="min-h-screen flex justify-center items-start">
+
+  <!-- MOBILE-FIRST APP SHELL -->
+  <div id="app-shell" class="w-full max-w-md min-h-screen bg-[#F8FAFC] relative shadow-2xl overflow-x-hidden flex flex-col">
+
+    <!-- ======================== TOAST / NOTIFICATION ======================== -->
+    <div id="toast-container" class="fixed top-4 left-1/2 -translate-x-1/2 z-[100] w-[90%] max-w-sm pointer-events-none flex flex-col gap-2"></div>
+
+    <!-- ======================== PWA INSTALL BANNER ======================== -->
+    <div id="pwa-install-banner" class="hidden fixed bottom-20 left-1/2 -translate-x-1/2 z-50 w-[92%] max-w-[390px] bg-white border border-sky-200 rounded-2xl shadow-lg p-3 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-sky-100 text-sky-600 flex items-center justify-center shrink-0">
+          <i data-lucide="download" class="w-5 h-5"></i>
+        </div>
+        <div>
+          <p class="text-xs font-bold text-slate-900">Install Aplikasi</p>
+          <p class="text-[11px] text-slate-500">Pasang di layar utama HP</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-1.5">
+        <button id="btn-pwa-install" class="px-3 py-1.5 rounded-full bg-sky-600 text-white text-xs font-semibold active:scale-95 transition">Install</button>
+        <button id="btn-pwa-dismiss" class="p-1.5 text-slate-400 hover:text-slate-600">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+    </div>
+
+    <!-- ======================== VIEW: LOGIN ======================== -->
+    <section id="view-login" class="flex-1 flex flex-col justify-between bg-gradient-to-b from-[#E0F2FE] via-[#F0F9FF] to-[#F8FAFC] p-6">
+      <div class="mt-8 text-center">
+        <div class="w-20 h-20 mx-auto rounded-3xl bg-white shadow-md shadow-sky-900/10 flex items-center justify-center text-sky-600 mb-4 border border-sky-100">
+          <i data-lucide="scan-face" class="w-11 h-11"></i>
+        </div>
+        <h1 class="text-2xl font-extrabold text-slate-900 tracking-tight">AbsenWajah<span class="text-sky-600">.id</span></h1>
+        <p class="text-sm text-slate-500 mt-1">Sistem Absensi Siswa Otomatis Berbasis Kamera Live</p>
+      </div>
+
+      <div class="bg-white rounded-3xl p-6 shadow-md shadow-sky-900/5 border border-slate-100 my-6">
+        <h2 class="text-lg font-bold text-slate-900 mb-1">Masuk ke Akun</h2>
+        <p class="text-xs text-slate-500 mb-5">Gunakan akun Admin atau Petugas Piket</p>
+
+        <form id="form-login" class="space-y-4">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1.5">Username</label>
+            <div class="relative">
+              <i data-lucide="user" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+              <input id="login-username" type="text" required placeholder="Masukkan username"
+                class="w-full pl-10 pr-4 py-3 rounded-2xl border border-slate-200 bg-slate-50 text-sm focus:outline-none focus:ring-2 focus:ring-sky-500 focus:bg-white transition">
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1.5">Password</label>
+            <div class="relative">
+              <i data-lucide="lock" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+              <input id="login-password" type="password" required placeholder="Masukkan password"
+                class="w-full pl-10 pr-4 py-3 rounded-2xl border border-slate-200 bg-slate-50 text-sm focus:outline-none focus:ring-2 focus:ring-sky-500 focus:bg-white transition">
+            </div>
+          </div>
+
+          <button type="submit" id="btn-login-submit"
+            class="w-full py-3.5 rounded-2xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-sm shadow-md shadow-sky-600/20 active:scale-[0.98] transition flex items-center justify-center gap-2">
+            <span>Masuk Sekarang</span>
+            <i data-lucide="arrow-right" class="w-4 h-4"></i>
+          </button>
+        </form>
+
+        <!-- Info Akun Preview -->
+        <div id="preview-hint" class="mt-5 p-3 rounded-2xl bg-amber-50 border border-amber-200/70 text-[11px] text-amber-800 space-y-1">
+          <p class="font-bold flex items-center gap-1.5"><i data-lucide="info" class="w-3.5 h-3.5"></i> Mode Preview Aktif (Dummy Data):</p>
+          <p>• Admin: <span class="font-mono font-bold">admin</span> / <span class="font-mono font-bold">edudigital</span></p>
+          <p>• Petugas: <span class="font-mono font-bold">peserta</span> / <span class="font-mono font-bold">edudigital</span></p>
+        </div>
+      </div>
+
+      <p class="text-center text-[11px] text-slate-400 mb-2">Powered by Google Apps Script & Face-API.js</p>
+    </section>
+
+    <!-- ======================== MAIN APP CONTENT (LOGGED IN) ======================== -->
+    <div id="view-main" class="hidden flex-1 flex flex-col pb-20">
+
+      <!-- ================ TAB 1: BERANDA (DASHBOARD SESUAI REFERENSI) ================ -->
+      <div id="tab-home" class="flex-1 flex flex-col">
+        <!-- Header Area (#E0F2FE) -->
+        <div class="bg-[#E0F2FE] px-4 pt-5 pb-6 rounded-b-[28px]">
+          <!-- Hero White Card -->
+          <div class="bg-white rounded-3xl p-4 shadow-md shadow-sky-900/5">
+            <div class="flex items-center justify-between mb-4">
+              <div class="flex items-center gap-3">
+                <div class="w-12 h-12 rounded-full bg-sky-100 border-2 border-sky-500 flex items-center justify-center text-sky-700 font-extrabold text-lg shrink-0" id="user-avatar">
+                  AD
+                </div>
+                <div>
+                  <p class="text-xs text-slate-500 font-medium">Halo,</p>
+                  <div class="flex items-center gap-1.5">
+                    <h2 id="user-fullname" class="text-base font-bold text-slate-900 leading-tight">Admin Sekolah</h2>
+                    <span id="user-role-badge" class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">(Admin)</span>
+                  </div>
+                </div>
+              </div>
+              <button id="btn-sync-top" title="Sinkronisasi Data Wajah" class="w-10 h-10 rounded-full bg-amber-100 text-amber-600 flex items-center justify-center active:scale-90 transition">
+                <i data-lucide="refresh-cw" class="w-5 h-5"></i>
+              </button>
+            </div>
+
+            <!-- Status Box Hijau Pastel (#DCFCE7) -->
+            <div class="bg-[#DCFCE7] rounded-2xl p-3.5">
+              <div class="flex items-center justify-between text-[11px] font-semibold text-green-800 mb-2">
+                <span>ABSENSI HARI INI</span>
+                <span id="live-date">24 Des 2026</span>
+              </div>
+              <div class="flex items-end justify-between">
+                <div>
+                  <div id="live-clock" class="text-2xl font-bold text-green-900 tracking-tight leading-none">07:15:00</div>
+                  <p class="text-[11px] font-medium text-green-800 mt-1.5 flex items-center gap-1">
+                    <span id="stat-hadir-today">0</span> siswa hadir • <span id="stat-total-wajah">0</span> wajah siap
+                  </p>
+                </div>
+                <button onclick="switchTab('scan')" class="px-4 py-2 rounded-full border-2 border-orange-500 text-orange-600 bg-white/80 font-bold text-xs active:scale-95 transition">
+                  Scan Live
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 4 Quick Actions (Circular Pastel Pills) -->
+          <div class="grid grid-cols-4 gap-3 mt-5">
+            <button onclick="switchTab('scan')" class="flex flex-col items-center gap-1.5 active:scale-95 transition">
+              <div class="w-14 h-14 rounded-full bg-[#FEF3C7] text-[#B45309] flex items-center justify-center shadow-sm">
+                <i data-lucide="scan-face" class="w-6 h-6"></i>
+              </div>
+              <span class="text-[11px] font-semibold text-slate-700 text-center leading-tight">Scan<br>Live</span>
+            </button>
+
+            <button onclick="openRekamModal()" class="flex flex-col items-center gap-1.5 active:scale-95 transition admin-only-btn">
+              <div class="w-14 h-14 rounded-full bg-[#F3E8FF] text-[#7E22CE] flex items-center justify-center shadow-sm">
+                <i data-lucide="user-plus" class="w-6 h-6"></i>
+              </div>
+              <span class="text-[11px] font-semibold text-slate-700 text-center leading-tight">Rekam<br>Wajah</span>
+            </button>
+
+            <button onclick="switchTab('rekap')" class="flex flex-col items-center gap-1.5 active:scale-95 transition">
+              <div class="w-14 h-14 rounded-full bg-[#CCFBF1] text-[#0F766E] flex items-center justify-center shadow-sm">
+                <i data-lucide="clipboard-check" class="w-6 h-6"></i>
+              </div>
+              <span class="text-[11px] font-semibold text-slate-700 text-center leading-tight">Rekap<br>Hadir</span>
+            </button>
+
+            <button onclick="syncAllData()" class="flex flex-col items-center gap-1.5 active:scale-95 transition">
+              <div class="w-14 h-14 rounded-full bg-[#FFE4E6] text-[#BE123C] flex items-center justify-center shadow-sm">
+                <i data-lucide="database" class="w-6 h-6"></i>
+              </div>
+              <span class="text-[11px] font-semibold text-slate-700 text-center leading-tight">Sinkron<br>Data</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Bento Cards 2x2 ("Aktivitas Utama") -->
+        <div class="px-4 py-5 flex-1">
+          <div class="flex items-center justify-between mb-3.5">
+            <h3 class="text-base font-bold text-sky-600">Aktivitas Utama</h3>
+            <span id="model-status-badge" class="text-[10px] font-bold px-2.5 py-1 rounded-full bg-amber-100 text-amber-700 flex items-center gap-1">
+              <span class="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse"></span> Memuat AI Wajah...
+            </span>
+          </div>
+
+          <div class="grid grid-cols-2 gap-4">
+            <!-- Card 1: Amber (Rekam Wajah) -->
+            <button onclick="openRekamModal()" class="relative overflow-hidden rounded-2xl bg-[#F59E0B] p-4 h-36 text-left flex flex-col justify-end shadow-md shadow-amber-500/20 active:scale-95 transition admin-only-btn">
+              <div class="w-24 h-24 rounded-full bg-[#FCD34D]/45 absolute -top-4 -right-4 flex items-center justify-center">
+                <i data-lucide="camera" class="w-10 h-10 text-amber-900/70 translate-y-2 -translate-x-2"></i>
+              </div>
+              <p class="text-[11px] font-medium text-amber-50">Registrasi</p>
+              <p class="text-base font-extrabold text-white leading-tight">Rekam<br>Wajah</p>
+            </button>
+
+            <!-- Card 2: Cyan (Scan Absensi Live) -->
+            <button onclick="switchTab('scan')" class="relative overflow-hidden rounded-2xl bg-[#06B6D4] p-4 h-36 text-left flex flex-col justify-end shadow-md shadow-cyan-500/20 active:scale-95 transition">
+              <div class="w-24 h-24 rounded-full bg-[#67E8F9]/45 absolute -top-4 -right-4 flex items-center justify-center">
+                <i data-lucide="scan-face" class="w-10 h-10 text-cyan-900/70 translate-y-2 -translate-x-2"></i>
+              </div>
+              <p class="text-[11px] font-medium text-cyan-50">Kamera Live</p>
+              <p class="text-base font-extrabold text-white leading-tight">Scan<br>Absensi</p>
+            </button>
+
+            <!-- Card 3: Purple (Data Siswa) -->
+            <button onclick="switchTab('siswa')" class="relative overflow-hidden rounded-2xl bg-[#A855F7] p-4 h-36 text-left flex flex-col justify-end shadow-md shadow-purple-500/20 active:scale-95 transition">
+              <div class="w-24 h-24 rounded-full bg-[#D8B4FE]/45 absolute -top-4 -right-4 flex items-center justify-center">
+                <i data-lucide="users" class="w-10 h-10 text-purple-900/70 translate-y-2 -translate-x-2"></i>
+              </div>
+              <p class="text-[11px] font-medium text-purple-50">Kelola</p>
+              <p class="text-base font-extrabold text-white leading-tight">Data<br>Siswa</p>
+            </button>
+
+            <!-- Card 4: Green (Rekap Absensi) -->
+            <button onclick="switchTab('rekap')" class="relative overflow-hidden rounded-2xl bg-[#22C55E] p-4 h-36 text-left flex flex-col justify-end shadow-md shadow-green-500/20 active:scale-95 transition">
+              <div class="w-24 h-24 rounded-full bg-[#86EFAC]/45 absolute -top-4 -right-4 flex items-center justify-center">
+                <i data-lucide="file-spreadsheet" class="w-10 h-10 text-green-900/70 translate-y-2 -translate-x-2"></i>
+              </div>
+              <p class="text-[11px] font-medium text-green-50">Laporan</p>
+              <p class="text-base font-extrabold text-white leading-tight">Rekap<br>Absensi</p>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ================ TAB 2: SCAN OTOMATIS KAMERA LIVE ================ -->
+      <div id="tab-scan" class="hidden flex-1 flex flex-col bg-[#F8FAFC]">
+        <div class="bg-[#0284C7] text-white px-4 pt-5 pb-4 rounded-b-3xl flex items-center justify-between shadow-sm">
+          <div>
+            <h2 class="text-lg font-bold">Scan Wajah Otomatis</h2>
+            <p class="text-xs text-sky-100">Arahkan wajah siswa ke dalam bingkai kamera</p>
+          </div>
+          <button onclick="toggleCameraFacing()" class="w-10 h-10 rounded-full bg-white/20 flex items-center justify-center active:scale-90 transition" title="Ganti Kamera Depan/Belakang">
+            <i data-lucide="switch-camera" class="w-5 h-5"></i>
+          </button>
+        </div>
+
+        <div class="p-4 space-y-4 flex-1">
+          <!-- Camera Viewport -->
+          <div class="relative w-full aspect-[3/4] bg-slate-900 rounded-3xl overflow-hidden shadow-lg border-4 border-white">
+            <video id="scan-video" autoplay muted playsinline class="w-full h-full object-cover mirror"></video>
+            <canvas id="scan-overlay" class="absolute inset-0 w-full h-full mirror pointer-events-none"></canvas>
+
+            <!-- Frame Panduan -->
+            <div class="absolute inset-0 flex items-center justify-center pointer-events-none">
+              <div class="w-56 h-64 border-2 border-dashed border-cyan-300/80 rounded-3xl relative overflow-hidden">
+                <div id="scan-beam" class="hidden absolute left-0 right-0 h-0.5 bg-cyan-400 shadow-[0_0_12px_#22d3ee] animate-scan-line"></div>
+              </div>
+            </div>
+
+            <!-- Status Pill Overlay di atas kamera -->
+            <div class="absolute top-3 left-3 right-3 flex justify-between items-center pointer-events-none">
+              <span id="scan-live-badge" class="px-3 py-1 rounded-full bg-black/50 backdrop-blur-md text-white text-[11px] font-semibold flex items-center gap-1.5">
+                <span class="w-2 h-2 rounded-full bg-slate-400" id="scan-dot"></span>
+                <span id="scan-status-text">Kamera belum aktif</span>
+              </span>
+            </div>
+
+            <!-- Hasil Deteksi Instan -->
+            <div id="scan-result-card" class="hidden absolute bottom-3 left-3 right-3 bg-white/95 backdrop-blur-md rounded-2xl p-3 shadow-lg border border-green-200 flex items-center gap-3">
+              <div class="w-10 h-10 rounded-full bg-green-100 text-green-600 flex items-center justify-center shrink-0">
+                <i data-lucide="check-circle-2" class="w-6 h-6"></i>
+              </div>
+              <div class="min-w-0 flex-1">
+                <p id="scan-result-name" class="text-sm font-bold text-slate-900 truncate">-</p>
+                <p id="scan-result-meta" class="text-[11px] text-green-700 font-medium">Berhasil absen • Akurasi 95%</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- Tombol Kontrol Kamera -->
+          <div class="flex gap-2">
+            <button id="btn-start-scan" onclick="startLiveScan()" class="flex-1 py-3.5 rounded-2xl bg-cyan-500 hover:bg-cyan-600 text-white font-bold text-xs shadow-md shadow-cyan-500/20 active:scale-95 transition flex items-center justify-center gap-1.5">
+              <i data-lucide="play" class="w-4 h-4"></i> Mulai Scan Live
+            </button>
+            <button id="btn-stop-scan" onclick="stopLiveScan()" class="hidden flex-1 py-3.5 rounded-2xl bg-rose-500 hover:bg-rose-600 text-white font-bold text-xs shadow-md shadow-rose-500/20 active:scale-95 transition flex items-center justify-center gap-1.5">
+              <i data-lucide="square" class="w-4 h-4"></i> Hentikan
+            </button>
+            <button type="button" onclick="document.getElementById('scan-file-input').click()" class="px-4 py-3.5 rounded-2xl bg-slate-700 hover:bg-slate-800 text-white font-bold text-xs active:scale-95 transition flex items-center justify-center gap-1.5" title="Scan dari Foto / Kamera HP">
+              <i data-lucide="upload" class="w-4 h-4"></i> Foto
+            </button>
+          </div>
+          <input id="scan-file-input" type="file" accept="image/*" capture="user" class="hidden" onchange="handleScanFile(event)">
+
+          <!-- Riwayat Sesi Ini -->
+          <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100">
+            <h3 class="text-xs font-bold text-slate-800 mb-2 flex items-center gap-1.5">
+              <i data-lucide="history" class="w-4 h-4 text-sky-600"></i> Absensi Terbaru Sesi Ini
+            </h3>
+            <div id="scan-recent-list" class="space-y-2 text-xs text-slate-500">
+              <p class="text-center py-2">Belum ada siswa terdeteksi sesi ini.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ================ TAB 3: DATA SISWA ================ -->
+      <div id="tab-siswa" class="hidden flex-1 flex flex-col bg-[#F8FAFC]">
+        <div class="bg-[#A855F7] text-white px-4 pt-5 pb-4 rounded-b-3xl flex items-center justify-between shadow-sm">
+          <div>
+            <h2 class="text-lg font-bold">Data Siswa & Wajah</h2>
+            <p class="text-xs text-purple-100">Daftar status perekaman wajah biometrik</p>
+          </div>
+          <button onclick="openRekamModal()" class="px-3.5 py-2 rounded-full bg-white text-purple-700 text-xs font-bold shadow-sm active:scale-95 transition flex items-center gap-1 admin-only-btn">
+            <i data-lucide="plus" class="w-4 h-4"></i> Tambah
+          </button>
+        </div>
+
+        <div class="p-4 space-y-3 flex-1">
+          <!-- Search Bar -->
+          <div class="relative">
+            <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+            <input id="search-siswa" type="text" oninput="renderSiswaList()" placeholder="Cari nama, NIS, atau kelas..."
+              class="w-full pl-10 pr-4 py-2.5 rounded-2xl border border-slate-200 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-purple-500">
+          </div>
+
+          <div id="siswa-list-container" class="space-y-2.5">
+            <!-- Diisi dinamis oleh JS -->
+          </div>
+        </div>
+      </div>
+
+      <!-- ================ TAB 4: REKAP ABSENSI ================ -->
+      <div id="tab-rekap" class="hidden flex-1 flex flex-col bg-[#F8FAFC]">
+        <div class="bg-[#22C55E] text-white px-4 pt-5 pb-4 rounded-b-3xl flex items-center justify-between shadow-sm">
+          <div>
+            <h2 class="text-lg font-bold">Rekap Absensi</h2>
+            <p class="text-xs text-green-50">Riwayat kehadiran tercatat otomatis</p>
+          </div>
+          <button onclick="exportCSV()" class="px-3.5 py-2 rounded-full bg-white text-green-700 text-xs font-bold shadow-sm active:scale-95 transition flex items-center gap-1">
+            <i data-lucide="download" class="w-4 h-4"></i> CSV
+          </button>
+        </div>
+
+        <div class="p-4 space-y-3 flex-1">
+          <div class="flex gap-2">
+            <input id="filter-rekap-date" type="date" onchange="renderRekapList()" class="flex-1 px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700">
+            <button onclick="clearRekapDateFilter()" class="px-3 py-2 rounded-xl bg-slate-200 text-slate-700 text-xs font-semibold">Semua</button>
+          </div>
+
+          <div id="rekap-list-container" class="space-y-2.5">
+            <!-- Diisi dinamis oleh JS -->
+          </div>
+        </div>
+      </div>
+
+      <!-- ================ TAB 5: PROFIL & PENGATURAN ================ -->
+      <div id="tab-profile" class="hidden flex-1 flex flex-col bg-[#F8FAFC] p-4 space-y-4">
+        <div class="bg-white rounded-3xl p-5 shadow-sm border border-slate-100 text-center mt-4">
+          <div id="profile-avatar" class="w-20 h-20 mx-auto rounded-full bg-sky-100 border-4 border-sky-500 text-sky-700 font-extrabold text-2xl flex items-center justify-center mb-3">
+            AD
+          </div>
+          <h2 id="profile-name" class="text-lg font-bold text-slate-900">Admin Sekolah</h2>
+          <p id="profile-role" class="text-xs font-semibold text-sky-600 mt-0.5">Administrator</p>
+        </div>
+
+        <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100 space-y-3">
+          <div class="flex items-center justify-between text-sm">
+            <span class="text-slate-600">Status Koneksi</span>
+            <span id="conn-mode-badge" class="text-xs font-bold px-2.5 py-1 rounded-full bg-amber-100 text-amber-700">Mode Preview</span>
+          </div>
+          <div class="flex items-center justify-between text-sm">
+            <span class="text-slate-600">Total Siswa</span>
+            <span id="prof-total-siswa" class="font-bold text-slate-900">0</span>
+          </div>
+          <div class="flex items-center justify-between text-sm">
+            <span class="text-slate-600">Total Absensi</span>
+            <span id="prof-total-absen" class="font-bold text-slate-900">0</span>
+          </div>
+        </div>
+
+        <button onclick="logout()" class="w-full py-3.5 rounded-2xl bg-rose-50 text-rose-600 border border-rose-200 font-bold text-sm active:scale-95 transition flex items-center justify-center gap-2">
+          <i data-lucide="log-out" class="w-4 h-4"></i> Keluar Aplikasi
+        </button>
+      </div>
+
+      <!-- ======================== BOTTOM NAVIGATION BAR ======================== -->
+      <nav class="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-md bg-[#0284C7] text-sky-100 px-2 py-2 flex items-center justify-around shadow-[0_-4px_20px_rgba(2,132,199,0.2)] z-40 rounded-t-2xl">
+        <button onclick="switchTab('home')" data-tab="home" class="nav-btn flex flex-col items-center gap-1 py-1 px-3 rounded-xl text-white bg-white/15 transition">
+          <i data-lucide="home" class="w-5 h-5"></i>
+          <span class="text-[10px] font-bold">Beranda</span>
+        </button>
+        <button onclick="switchTab('scan')" data-tab="scan" class="nav-btn flex flex-col items-center gap-1 py-1 px-3 rounded-xl transition">
+          <i data-lucide="scan-face" class="w-5 h-5"></i>
+          <span class="text-[10px] font-semibold">Scan</span>
+        </button>
+        <button onclick="switchTab('siswa')" data-tab="siswa" class="nav-btn flex flex-col items-center gap-1 py-1 px-3 rounded-xl transition">
+          <i data-lucide="users" class="w-5 h-5"></i>
+          <span class="text-[10px] font-semibold">Siswa</span>
+        </button>
+        <button onclick="switchTab('profile')" data-tab="profile" class="nav-btn flex flex-col items-center gap-1 py-1 px-3 rounded-xl transition">
+          <i data-lucide="user-circle" class="w-5 h-5"></i>
+          <span class="text-[10px] font-semibold">Profil</span>
+        </button>
+      </nav>
+    </div>
+
+    <!-- ======================== MODAL: REKAM WAJAH SISWA ======================== -->
+    <div id="modal-rekam" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+      <div class="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-5 max-h-[92vh] overflow-y-auto no-scrollbar shadow-2xl">
+        <div class="flex items-center justify-between mb-4">
+          <div>
+            <h3 class="text-lg font-bold text-slate-900">Rekam Wajah Siswa</h3>
+            <p class="text-xs text-slate-500">Isi data siswa lalu ambil sampel wajah live</p>
+          </div>
+          <button onclick="closeRekamModal()" class="w-8 h-8 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+
+        <form id="form-rekam" class="space-y-3">
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-[11px] font-bold text-slate-600 mb-1">NIS</label>
+              <input id="rekam-nis" type="text" required placeholder="Contoh: 202601"
+                class="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-sm focus:ring-2 focus:ring-amber-500 focus:bg-white outline-none">
+            </div>
+            <div>
+              <label class="block text-[11px] font-bold text-slate-600 mb-1">Kelas</label>
+              <input id="rekam-kelas" type="text" required placeholder="Contoh: VII-A"
+                class="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-sm focus:ring-2 focus:ring-amber-500 focus:bg-white outline-none">
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-[11px] font-bold text-slate-600 mb-1">Nama Lengkap Siswa</label>
+            <input id="rekam-nama" type="text" required placeholder="Masukkan nama lengkap"
+              class="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-sm focus:ring-2 focus:ring-amber-500 focus:bg-white outline-none">
+          </div>
+
+          <!-- Kamera Rekam Wajah -->
+          <div class="relative w-full aspect-[4/3] bg-slate-900 rounded-2xl overflow-hidden border-2 border-amber-400">
+            <video id="rekam-video" autoplay muted playsinline class="w-full h-full object-cover mirror"></video>
+            <img id="rekam-fallback-img" class="hidden w-full h-full object-cover" alt="Preview Foto Wajah">
+            <div class="absolute inset-0 flex items-center justify-center pointer-events-none">
+              <div class="w-40 h-44 border-2 border-dashed border-amber-300 rounded-full"></div>
+            </div>
+            <div id="rekam-camera-error" class="hidden absolute inset-0 bg-slate-900/90 text-white p-4 flex flex-col items-center justify-center text-center gap-2">
+              <i data-lucide="camera-off" class="w-8 h-8 text-amber-400"></i>
+              <p class="text-xs font-bold">Kamera live diblokir / tidak tersedia</p>
+              <p class="text-[11px] text-slate-300">Gunakan tombol "Upload / Kamera HP" di bawah atau buka lewat alamat https di Chrome/Safari.</p>
+            </div>
+            <div id="rekam-captured-badge" class="hidden absolute bottom-2 left-2 right-2 bg-green-600/90 text-white text-xs font-bold py-1.5 px-3 rounded-xl text-center">
+              ✓ Data wajah berhasil direkam!
+            </div>
+          </div>
+
+          <!-- Input Alternatif Kamera HP / File Foto -->
+          <input id="rekam-file-input" type="file" accept="image/*" capture="user" class="hidden" onchange="handleRekamFile(event)">
+
+          <div class="grid grid-cols-2 gap-2">
+            <button type="button" id="btn-capture-face" onclick="captureFaceDescriptor()" class="py-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs active:scale-95 transition flex items-center justify-center gap-1.5">
+              <i data-lucide="camera" class="w-4 h-4"></i> Ambil dari Live
+            </button>
+            <button type="button" onclick="document.getElementById('rekam-file-input').click()" class="py-3 rounded-xl bg-slate-700 hover:bg-slate-800 text-white font-bold text-xs active:scale-95 transition flex items-center justify-center gap-1.5">
+              <i data-lucide="upload" class="w-4 h-4"></i> Kamera HP / Foto
+            </button>
+          </div>
+
+          <button type="submit" id="btn-save-siswa" class="w-full py-3 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-sm active:scale-95 transition flex items-center justify-center gap-2">
+            <i data-lucide="save" class="w-4 h-4"></i> Simpan Data Siswa
+          </button>
+        </form>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- ======================== JAVASCRIPT LOGIC ======================== -->
+  <script>
+    // =========================================================================
+    // KONFIGURASI APLIKASI
+    // UBAH IS_PREVIEW KE false JIKA SUDAH DI-DEPLOY DAN DI-HUBUNGKAN KE GAS BACKEND
+    // =========================================================================
+    // Tempel URL Web App GAS (berakhiran /exec). Kosong = mode preview data dummy.
+    const API_URL = 'https://script.google.com/macros/s/AKfycbxKIYdmhgVhxEyDSXzug9P5u70mr6luqXJdblOlNgpfi8lp04rVvwtGabT1NSgdthDwKg/exec';
+    const IS_PREVIEW = API_URL === '';
+
+    // Pengganti google.script.run untuk hosting di luar Apps Script
+    let apiToken = '';
+    function apiRunner(ok, fail) {
+      const call = async (action, args) => {
+        try {
+          const r = await fetch(API_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({ action, args, token: apiToken })
+          });
+          const res = await r.json();
+          if (res.token) apiToken = res.token;
+          if (!res.success && action !== 'verifyLogin') throw new Error(res.message);
+          if (ok) ok(res);
+        } catch (e) { if (fail) fail(e); else showToast(e.message, 'error'); }
+      };
+      return {
+        withSuccessHandler: f => apiRunner(f, fail),
+        withFailureHandler: f => apiRunner(ok, f),
+        verifyLogin: (u, p) => call('verifyLogin', [u, p]),
+        getAllData: () => call('getAllData', []),
+        saveSiswaWithFace: d => call('saveSiswaWithFace', [d]),
+        recordAbsensi: d => call('recordAbsensi', [d])
+      };
+    }
+    window.google = { script: { get run() { return apiRunner(); } } };
+
+    // Buka kamera live dengan pesan error yang jelas
+    async function openCamera(facing) {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        throw new Error('Buka lewat alamat https:// di Chrome atau Safari, bukan dari file atau browser dalam aplikasi.');
+      }
+      try {
+        try {
+          return await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: facing }, width: { ideal: 640 } } });
+        } catch (e) {
+          if (e.name === 'NotAllowedError') throw e;
+          return await navigator.mediaDevices.getUserMedia({ audio: false, video: true });
+        }
+      } catch (e) {
+        const pesan = {
+          NotAllowedError: 'Izin kamera ditolak. Izinkan kamera di pengaturan situs, lalu muat ulang.',
+          NotFoundError: 'Kamera tidak ditemukan.',
+          NotReadableError: 'Kamera sedang dipakai aplikasi lain. Tutup dulu, lalu coba lagi.'
+        };
+        throw new Error(pesan[e.name] || e.message);
+      }
+    }
+
+
+    // URL Model Face-API.js dari CDN Publik
+    const FACE_MODEL_URL = 'https://justadudewhohacks.github.io/face-api.js/models';
+
+    // State Global
+    let currentUser = null;
+    let modelsLoaded = false;
+    let activeStream = null;
+    let rekamStream = null;
+    let scanInterval = null;
+    let currentFacingMode = 'user'; // 'user' (depan) atau 'environment' (belakang)
+    let capturedDescriptor = null;
+    let cooldownMap = {}; // Mencegah duplikasi absen dalam 30 detik untuk siswa yang sama
+    let recentSessionLogs = [];
+
+    // Database Lokal / Dummy untuk Mode Preview
+    let siswaList = [
+      { id: 'S001', nis: '2026001', nama: 'Ahmad Fauzi', kelas: 'VII-A', descriptor: null, tglRekam: '2026-12-20' },
+      { id: 'S002', nis: '2026002', nama: 'Siti Aisyah', kelas: 'VII-B', descriptor: null, tglRekam: '2026-12-21' },
+      { id: 'S003', nis: '2026003', nama: 'Budi Santoso', kelas: 'VIII-A', descriptor: null, tglRekam: '2026-12-22' }
+    ];
+
+    let absensiList = [
+      { id: 'A001', tanggal: getTodayISO(), waktu: '06:52:14', idSiswa: 'S001', nama: 'Ahmad Fauzi', kelas: 'VII-A', status: 'Hadir', confidence: '96%', petugas: 'Admin' }
+    ];
+
+    // ======================== INISIALISASI PWA ========================
+    function initPWA() {
+      const manifest = {
+        name: "AbsenWajah - Absensi Siswa",
+        short_name: "AbsenWajah",
+        start_url: ".",
+        display: "standalone",
+        background_color: "#F8FAFC",
+        theme_color: "#0284C7",
+        icons: [
+          {
+            src: "data:image/svg+xml;base64," + btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192"><rect width="192" height="192" rx="40" fill="#0284C7"/><circle cx="96" cy="84" r="30" fill="#fff"/><path d="M48 150c12-26 84-26 96 0" stroke="#fff" stroke-width="14" stroke-linecap="round" fill="none"/></svg>'),
+            sizes: "192x192",
+            type: "image/svg+xml"
+          }
+        ]
+      };
+      const manifestUrl = 'data:application/manifest+json;charset=utf-8,' + encodeURIComponent(JSON.stringify(manifest));
+      document.getElementById('pwa-manifest').setAttribute('href', manifestUrl);
+
+      if ('serviceWorker' in navigator) {
+        try {
+          const swCode = `
+            self.addEventListener('install', e => self.skipWaiting());
+            self.addEventListener('fetch', e => e.respondWith(fetch(e.request).catch(() => new Response('Offline Mode'))));
+          `;
+          const blob = new Blob([swCode], { type: 'application/javascript' });
+          navigator.serviceWorker.register(URL.createObjectURL(blob)).catch(() => {});
+        } catch (err) {}
+      }
+
+      let deferredPrompt;
+      window.addEventListener('beforeinstallprompt', (e) => {
+        e.preventDefault();
+        deferredPrompt = e;
+        document.getElementById('pwa-install-banner').classList.remove('hidden');
+      });
+
+      document.getElementById('btn-pwa-install').addEventListener('click', async () => {
+        if (!deferredPrompt) return;
+        deferredPrompt.prompt();
+        await deferredPrompt.userChoice;
+        deferredPrompt = null;
+        document.getElementById('pwa-install-banner').classList.add('hidden');
+      });
+
+      document.getElementById('btn-pwa-dismiss').addEventListener('click', () => {
+        document.getElementById('pwa-install-banner').classList.add('hidden');
+      });
+    }
+
+    // ======================== UTILITAS ========================
+    function getTodayISO() {
+      const d = new Date();
+      return d.toISOString().split('T')[0];
+    }
+
+    function getTimeNow() {
+      return new Date().toTimeString().split(' ')[0];
+    }
+
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toast-container');
+      const colors = {
+        success: 'bg-green-600 text-white',
+        error: 'bg-rose-600 text-white',
+        warning: 'bg-amber-500 text-white',
+        info: 'bg-slate-800 text-white'
+      };
+      const toast = document.createElement('div');
+      toast.className = `px-4 py-3 rounded-2xl shadow-lg text-xs font-semibold flex items-center justify-center text-center transition-all duration-300 ${colors[type] || colors.info}`;
+      toast.textContent = message;
+      container.appendChild(toast);
+      setTimeout(() => {
+        toast.style.opacity = '0';
+        toast.style.transform = 'translateY(-10px)';
+        setTimeout(() => toast.remove(), 300);
+      }, 3000);
+    }
+
+    function playBeep() {
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(880, ctx.currentTime);
+        gain.gain.setValueAtTime(0.15, ctx.currentTime);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.15);
+      } catch (e) {}
+    }
+
+    function startClock() {
+      const update = () => {
+        const now = new Date();
+        document.getElementById('live-clock').textContent = now.toLocaleTimeString('id-ID', { hour12: false });
+        document.getElementById('live-date').textContent = now.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' });
+      };
+      update();
+      setInterval(update, 1000);
+    }
+
+    // ======================== LOAD MODEL FACE-API.JS ========================
+    async function loadFaceModels() {
+      const badge = document.getElementById('model-status-badge');
+      try {
+        await Promise.all([
+          faceapi.nets.tinyFaceDetector.loadFromUri(FACE_MODEL_URL),
+          faceapi.nets.faceLandmark68Net.loadFromUri(FACE_MODEL_URL),
+          faceapi.nets.faceRecognitionNet.loadFromUri(FACE_MODEL_URL)
+        ]);
+        modelsLoaded = true;
+        badge.className = 'text-[10px] font-bold px-2.5 py-1 rounded-full bg-green-100 text-green-700 flex items-center gap-1';
+        badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-green-500"></span> AI Wajah Siap';
+        showToast('Model AI Pengenalan Wajah siap digunakan!', 'success');
+      } catch (err) {
+        badge.className = 'text-[10px] font-bold px-2.5 py-1 rounded-full bg-rose-100 text-rose-700 flex items-center gap-1';
+        badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span> Gagal Muat AI';
+        showToast('Gagal memuat model AI wajah.', 'error');
+      }
+    }
+
+    // ======================== LOGIN & LOGOUT ========================
+    document.getElementById('form-login').addEventListener('submit', function(e) {
+      e.preventDefault();
+      const username = document.getElementById('login-username').value.trim();
+      const password = document.getElementById('login-password').value.trim();
+      const btn = document.getElementById('btn-login-submit');
+      btn.disabled = true;
+      btn.innerHTML = '<span>Memverifikasi...</span>';
+
+      const onSuccess = (user) => {
+        currentUser = user;
+        document.getElementById('view-login').classList.add('hidden');
+        document.getElementById('view-main').classList.remove('hidden');
+
+        // Update UI Profil
+        const initials = user.nama.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase();
+        document.getElementById('user-avatar').textContent = initials;
+        document.getElementById('user-fullname').textContent = user.nama;
+        document.getElementById('user-role-badge').textContent = `(${user.role})`;
+        document.getElementById('profile-avatar').textContent = initials;
+        document.getElementById('profile-name').textContent = user.nama;
+        document.getElementById('profile-role').textContent = user.role === 'Admin' ? 'Administrator' : 'Petugas Piket';
+        document.getElementById('conn-mode-badge').textContent = IS_PREVIEW ? 'Mode Preview' : 'Terhubung GAS';
+        document.getElementById('conn-mode-badge').className = IS_PREVIEW
+          ? 'text-xs font-bold px-2.5 py-1 rounded-full bg-amber-100 text-amber-700'
+          : 'text-xs font-bold px-2.5 py-1 rounded-full bg-green-100 text-green-700';
+
+        // Batasi menu khusus Admin
+        document.querySelectorAll('.admin-only-btn').forEach(el => {
+          if (user.role !== 'Admin') el.classList.add('hidden');
+          else el.classList.remove('hidden');
+        });
+
+        updateDashboardStats();
+        renderSiswaList();
+        renderRekapList();
+        loadFaceModels();
+        lucide.createIcons();
+        showToast(`Selamat datang, ${user.nama}!`, 'success');
+      };
+
+      if (IS_PREVIEW) {
+        setTimeout(() => {
+          btn.disabled = false;
+          btn.innerHTML = '<span>Masuk Sekarang</span><i data-lucide="arrow-right" class="w-4 h-4"></i>';
+          lucide.createIcons();
+          if (username === 'admin' && password === 'edudigital') {
+            onSuccess({ id: 'U001', username: 'admin', nama: 'Admin Sekolah', role: 'Admin' });
+          } else if (username === 'peserta' && password === 'edudigital') {
+            onSuccess({ id: 'U002', username: 'peserta', nama: 'Petugas Piket', role: 'Peserta' });
+          } else {
+            showToast('Username atau password salah! (Preview: admin / edudigital)', 'error');
+          }
+        }, 400);
+      } else {
+        google.script.run
+          .withSuccessHandler(res => {
+            btn.disabled = false;
+            btn.innerHTML = '<span>Masuk Sekarang</span><i data-lucide="arrow-right" class="w-4 h-4"></i>';
+            lucide.createIcons();
+            if (res.success) {
+              onSuccess(res.user);
+              syncAllData();
+            } else {
+              showToast(res.message, 'error');
+            }
+          })
+          .withFailureHandler(err => {
+            btn.disabled = false;
+            btn.innerHTML = '<span>Masuk Sekarang</span><i data-lucide="arrow-right" class="w-4 h-4"></i>';
+            lucide.createIcons();
+            showToast('Error: ' + err.message, 'error');
+          })
+          .verifyLogin(username, password);
+      }
+    });
+
+    function logout() {
+      stopLiveScan();
+      currentUser = null;
+      document.getElementById('view-main').classList.add('hidden');
+      document.getElementById('view-login').classList.remove('hidden');
+      document.getElementById('form-login').reset();
+      switchTab('home');
+      showToast('Anda telah keluar dari aplikasi.', 'info');
+    }
+
+    // ======================== NAVIGASI TAB ========================
+    function switchTab(tabName) {
+      if (tabName !== 'scan') stopLiveScan();
+      ['home', 'scan', 'siswa', 'rekap', 'profile'].forEach(t => {
+        const el = document.getElementById('tab-' + t);
+        if (el) el.classList.add('hidden');
+      });
+      const activeEl = document.getElementById('tab-' + tabName);
+      if (activeEl) activeEl.classList.remove('hidden');
+
+      document.querySelectorAll('.nav-btn').forEach(btn => {
+        if (btn.dataset.tab === tabName) {
+          btn.classList.add('text-white', 'bg-white/15');
+          btn.querySelector('span').classList.replace('font-semibold', 'font-bold');
+        } else {
+          btn.classList.remove('text-white', 'bg-white/15');
+          btn.querySelector('span').classList.replace('font-bold', 'font-semibold');
+        }
+      });
+
+      if (tabName === 'siswa') renderSiswaList();
+      if (tabName === 'rekap') renderRekapList();
+      if (tabName === 'profile') updateDashboardStats();
+      lucide.createIcons();
+    }
+
+    // ======================== SINKRONISASI & STATISTIK ========================
+    function syncAllData() {
+      if (IS_PREVIEW) {
+        updateDashboardStats();
+        renderSiswaList();
+        renderRekapList();
+        showToast('Data preview disinkronkan!', 'info');
+        return;
+      }
+      showToast('Menyinkronkan data dari Google Sheets...', 'info');
+      google.script.run
+        .withSuccessHandler(res => {
+          if (res.success) {
+            siswaList = res.siswa || [];
+            absensiList = res.absensi || [];
+            updateDashboardStats();
+            renderSiswaList();
+            renderRekapList();
+            showToast('Sinkronisasi berhasil!', 'success');
+          } else {
+            showToast(res.message, 'error');
+          }
+        })
+        .withFailureHandler(err => showToast('Gagal sinkron: ' + err.message, 'error'))
+        .getAllData();
+    }
+
+    document.getElementById('btn-sync-top').addEventListener('click', syncAllData);
+
+    function updateDashboardStats() {
+      const today = getTodayISO();
+      const hadirToday = absensiList.filter(a => a.tanggal === today).length;
+      const wajahSiap = siswaList.filter(s => Array.isArray(s.descriptor) && s.descriptor.length === 128).length;
+      document.getElementById('stat-hadir-today').textContent = hadirToday;
+      document.getElementById('stat-total-wajah').textContent = wajahSiap;
+      document.getElementById('prof-total-siswa').textContent = siswaList.length;
+      document.getElementById('prof-total-absen').textContent = absensiList.length;
+    }
+
+    // ======================== KAMERA LIVE SCAN ========================
+    async function startLiveScan() {
+      if (!modelsLoaded) return showToast('Model AI wajah masih dimuat, tunggu sebentar...', 'warning');
+      const video = document.getElementById('scan-video');
+      try {
+        if (activeStream) return;
+        activeStream = await openCamera(currentFacingMode);
+        video.srcObject = activeStream;
+        await video.play();
+        document.getElementById('btn-start-scan').classList.add('hidden');
+        document.getElementById('btn-stop-scan').classList.remove('hidden');
+        document.getElementById('scan-beam').classList.remove('hidden');
+        document.getElementById('scan-dot').className = 'w-2 h-2 rounded-full bg-green-400 animate-pulse';
+        document.getElementById('scan-status-text').textContent = 'Kamera Live Aktif • Memindai...';
+
+        const registered = siswaList.filter(s => Array.isArray(s.descriptor) && s.descriptor.length === 128);
+        const faceMatcher = registered.length > 0
+          ? new faceapi.FaceMatcher(registered.map(s => new faceapi.LabeledFaceDescriptors(s.id, [new Float32Array(s.descriptor)])), 0.55)
+          : null;
+
+        scanInterval = setInterval(async () => {
+          if (!video.videoWidth) return;
+          const detections = await faceapi
+            .detectAllFaces(video, new faceapi.TinyFaceDetectorOptions())
+            .withFaceLandmarks()
+            .withFaceDescriptors();
+
+          if (detections.length > 0 && faceMatcher) {
+            detections.forEach(det => {
+              const match = faceMatcher.findBestMatch(det.descriptor);
+              if (match.label !== 'unknown') {
+                const siswa = siswaList.find(s => s.id === match.label);
+                if (siswa) {
+                  const confidence = Math.round((1 - match.distance) * 100) + '%';
+                  recordAutoAttendance(siswa, confidence);
+                }
+              }
+            });
+          }
+        }, 1200);
+      } catch (err) {
+        document.getElementById('scan-status-text').textContent = 'Kamera live diblokir / ditolak';
+        showToast('Gagal mengakses kamera live: ' + err.message, 'error');
+      }
+    }
+
+    function toggleCameraFacing() {
+      currentFacingMode = currentFacingMode === 'user' ? 'environment' : 'user';
+      const scanVideo = document.getElementById('scan-video');
+      if (currentFacingMode === 'environment') scanVideo.classList.remove('mirror');
+      else scanVideo.classList.add('mirror');
+      if (activeStream) {
+        stopLiveScan();
+        startLiveScan();
+      }
+    }
+
+    // ======================== MODAL REKAM WAJAH ========================
+    async function openRekamModal() {
+      capturedDescriptor = null;
+      document.getElementById('form-rekam').reset();
+      document.getElementById('rekam-captured-badge').classList.add('hidden');
+      document.getElementById('rekam-camera-error').classList.add('hidden');
+      document.getElementById('rekam-fallback-img').classList.add('hidden');
+      document.getElementById('rekam-video').classList.remove('hidden');
+      document.getElementById('modal-rekam').classList.remove('hidden');
+
+      try {
+        rekamStream = await openCamera('user');
+        const rv = document.getElementById('rekam-video');
+        rv.srcObject = rekamStream;
+        await rv.play();
+      } catch (err) {
+        document.getElementById('rekam-camera-error').classList.remove('hidden');
+        showToast(err.message, 'error');
+      }
+    }
+
+    function closeRekamModal() {
+      if (rekamStream) {
+        rekamStream.getTracks().forEach(t => t.stop());
+        rekamStream = null;
+      }
+      document.getElementById('modal-rekam').classList.add('hidden');
+    }
+
+    async function captureFaceDescriptor() {
+      if (!modelsLoaded) return showToast('Model AI wajah belum siap!', 'warning');
+      const video = document.getElementById('rekam-video');
+      if (!video.srcObject) return showToast('Kamera live tidak aktif. Gunakan tombol Kamera HP / Foto.', 'warning');
+
+      showToast('Mendeteksi wajah...', 'info');
+      const det = await faceapi
+        .detectSingleFace(video, new faceapi.TinyFaceDetectorOptions())
+        .withFaceLandmarks()
+        .withFaceDescriptor();
+
+      if (!det) return showToast('Wajah tidak terdeteksi. Pastikan pencahayaan cukup.', 'warning');
+      capturedDescriptor = Array.from(det.descriptor);
+      document.getElementById('rekam-captured-badge').classList.remove('hidden');
+      playBeep();
+      showToast('Sampel wajah berhasil direkam!', 'success');
+    }
+
+    async function handleRekamFile(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      if (!modelsLoaded) return showToast('Model AI wajah belum siap!', 'warning');
+
+      const imgEl = document.getElementById('rekam-fallback-img');
+      imgEl.src = URL.createObjectURL(file);
+      imgEl.classList.remove('hidden');
+      document.getElementById('rekam-video').classList.add('hidden');
+      document.getElementById('rekam-camera-error').classList.add('hidden');
+
+      imgEl.onload = async () => {
+        const det = await faceapi
+          .detectSingleFace(imgEl, new faceapi.TinyFaceDetectorOptions())
+          .withFaceLandmarks()
+          .withFaceDescriptor();
+
+        if (!det) return showToast('Wajah tidak terdeteksi di foto.', 'warning');
+        capturedDescriptor = Array.from(det.descriptor);
+        document.getElementById('rekam-captured-badge').classList.remove('hidden');
+        playBeep();
+        showToast('Sampel wajah dari foto berhasil direkam!', 'success');
+      };
+    }
+
+    document.getElementById('form-rekam').addEventListener('submit', function(e) {
+      e.preventDefault();
+      if (!capturedDescriptor) return showToast('Ambil sampel wajah terlebih dahulu!', 'warning');
+
+      const payload = {
+        nis: document.getElementById('rekam-nis').value.trim(),
+        kelas: document.getElementById('rekam-kelas').value.trim(),
+        nama: document.getElementById('rekam-nama').value.trim(),
+        descriptor: capturedDescriptor
+      };
+
+      if (IS_PREVIEW) {
+        siswaList.unshift({
+          id: 'S' + String(Date.now()).slice(-4),
+          nis: payload.nis,
+          nama: payload.nama,
+          kelas: payload.kelas,
+          descriptor: payload.descriptor,
+          tglRekam: getTodayISO()
+        });
+        updateDashboardStats();
+        renderSiswaList();
+        closeRekamModal();
+        showToast(`Siswa ${payload.nama} berhasil disimpan (Preview)!`, 'success');
+      } else {
+        google.script.run
+          .withSuccessHandler(res => {
+            if (res.success) {
+              siswaList.unshift({
+                id: res.id,
+                nis: payload.nis,
+                nama: payload.nama,
+                kelas: payload.kelas,
+                descriptor: payload.descriptor,
+                tglRekam: getTodayISO()
+              });
+              updateDashboardStats();
+              renderSiswaList();
+              closeRekamModal();
+              showToast(`Data ${payload.nama} tersimpan ke Google Sheets!`, 'success');
+            } else {
+              showToast(res.message, 'error');
+            }
+          })
+          .withFailureHandler(err => showToast('Gagal simpan: ' + err.message, 'error'))
+          .saveSiswaWithFace(payload);
+      }
+    });
+
+    // ======================== RENDER DATA SISWA & REKAP ========================
+    function renderSiswaList() {
+      const q = (document.getElementById('search-siswa').value || '').toLowerCase();
+      const container = document.getElementById('siswa-list-container');
+      const filtered = siswaList.filter(s =>
+        s.nama.toLowerCase().includes(q) || s.nis.toLowerCase().includes(q) || s.kelas.toLowerCase().includes(q)
+      );
+
+      if (filtered.length === 0) {
+        container.innerHTML = '<div class="bg-white rounded-2xl p-6 text-center text-xs text-slate-400">Data siswa tidak ditemukan.</div>';
+        return;
+      }
+
+      container.innerHTML = filtered.map(s => {
+        const hasFace = Array.isArray(s.descriptor) && s.descriptor.length === 128;
+        return `
+          <div class="bg-white rounded-2xl p-3.5 shadow-sm border border-slate-100 flex items-center justify-between">
+            <div>
+              <p class="text-sm font-bold text-slate-900">${s.nama}</p>
+              <p class="text-[11px] text-slate-500">NIS: ${s.nis} • Kelas: ${s.kelas}</p>
+            </div>
+            <span class="text-[10px] font-bold px-2.5 py-1 rounded-full ${hasFace ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'}">
+              ${hasFace ? '✓ Wajah Siap' : 'Belum Rekam'}
+            </span>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderRekapList() {
+      const dateFilter = document.getElementById('filter-rekap-date').value;
+      const container = document.getElementById('rekap-list-container');
+      const filtered = dateFilter ? absensiList.filter(a => a.tanggal === dateFilter) : absensiList;
+
+      if (filtered.length === 0) {
+        container.innerHTML = '<div class="bg-white rounded-2xl p-6 text-center text-xs text-slate-400">Belum ada data absensi.</div>';
+        return;
+      }
+
+      container.innerHTML = filtered.slice().reverse().map(a => `
+        <div class="bg-white rounded-2xl p-3.5 shadow-sm border border-slate-100 flex items-center justify-between">
+          <div>
+            <p class="text-sm font-bold text-slate-900">${a.nama} <span class="text-[11px] font-normal text-slate-500">(${a.kelas})</span></p>
+            <p class="text-[11px] text-slate-500">${a.tanggal} • ${a.waktu}</p>
+          </div>
+          <div class="text-right">
+            <span class="text-[10px] font-bold px-2.5 py-1 rounded-full bg-green-100 text-green-700">${a.status}</span>
+            <p class="text-[10px] text-slate-400 mt-1">Akurasi ${a.confidence}</p>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function clearRekapDateFilter() {
+      document.getElementById('filter-rekap-date').value = '';
+      renderRekapList();
+    }
+
+    function exportCSV() {
+      if (absensiList.length === 0) return showToast('Tidak ada data untuk diunduh.', 'warning');
+      const header = ['ID', 'Tanggal', 'Waktu', 'ID_Siswa', 'Nama', 'Kelas', 'Status', 'Akurasi', 'Petugas'];
+      const rows = absensiList.map(a => [a.id, a.tanggal, a.waktu, a.idSiswa, `"${a.nama}"`, a.kelas, a.status, a.confidence, `"${a.petugas}"`].join(','));
+      const csv = [header.join(','), ...rows].join('\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `rekap-absensi-${getTodayISO()}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    async function handleScanFile(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      if (!modelsLoaded) return showToast('Model AI wajah belum siap, tunggu sebentar...', 'warning');
+
+      const registered = siswaList.filter(s => Array.isArray(s.descriptor) && s.descriptor.length === 128);
+      if (registered.length === 0) {
+        return showToast('Belum ada data wajah siswa yang direkam!', 'warning');
+      }
+
+      const img = new Image();
+      img.src = URL.createObjectURL(file);
+      img.onload = async () => {
+        try {
+          const detections = await faceapi
+            .detectAllFaces(img, new faceapi.TinyFaceDetectorOptions())
+            .withFaceLandmarks()
+            .withFaceDescriptors();
+
+          if (detections.length === 0) {
+            return showToast('Wajah tidak terdeteksi di foto.', 'warning');
+          }
+
+          const labeledDescriptors = registered.map(s =>
+            new faceapi.LabeledFaceDescriptors(s.id, [new Float32Array(s.descriptor)])
+          );
+          const faceMatcher = new faceapi.FaceMatcher(labeledDescriptors, 0.55);
+
+          let matchedCount = 0;
+          detections.forEach(det => {
+            const bestMatch = faceMatcher.findBestMatch(det.descriptor);
+            if (bestMatch.label !== 'unknown') {
+              const siswa = siswaList.find(s => s.id === bestMatch.label);
+              if (siswa) {
+                matchedCount++;
+                const confidence = Math.round((1 - bestMatch.distance) * 100) + '%';
+                recordAutoAttendance(siswa, confidence);
+              }
+            }
+          });
+
+          if (matchedCount === 0) {
+            showToast('Wajah terdeteksi, tetapi tidak cocok dengan data siswa.', 'info');
+          }
+        } catch (err) {
+          showToast('Gagal memproses foto: ' + err.message, 'error');
+        }
+      };
+    }
+
+    function stopLiveScan() {
+      if (scanInterval) {
+        clearInterval(scanInterval);
+        scanInterval = null;
+      }
+      if (activeStream) {
+        activeStream.getTracks().forEach(t => t.stop());
+        activeStream = null;
+      }
+      const canvas = document.getElementById('scan-overlay');
+      if (canvas) {
+        const ctx = canvas.getContext('2d');
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+      }
+      document.getElementById('btn-start-scan').classList.remove('hidden');
+      document.getElementById('btn-stop-scan').classList.add('hidden');
+      document.getElementById('scan-beam').classList.add('hidden');
+      document.getElementById('scan-dot').className = 'w-2 h-2 rounded-full bg-slate-400';
+      document.getElementById('scan-status-text').textContent = 'Kamera berhenti';
+    }
+
+    function recordAutoAttendance(siswa, confidence) {
+      const now = Date.now();
+      // Cooldown 30 detik agar tidak double scan
+      if (cooldownMap[siswa.id] && (now - cooldownMap[siswa.id]) < 30000) return;
+      cooldownMap[siswa.id] = now;
+
+      const record = {
+        id: 'A' + String(now).slice(-5),
+        tanggal: getTodayISO(),
+        waktu: getTimeNow(),
+        idSiswa: siswa.id,
+        nama: siswa.nama,
+        kelas: siswa.kelas,
+        status: 'Hadir',
+        confidence: confidence,
+        petugas: currentUser ? currentUser.nama : 'Sistem'
+      };
+
+      playBeep();
+      document.getElementById('scan-result-name').textContent = `${siswa.nama} (${siswa.kelas})`;
+      document.getElementById('scan-result-meta').textContent = `Hadir ${record.waktu} • Akurasi ${confidence}`;
+      document.getElementById('scan-result-card').classList.remove('hidden');
+
+      recentSessionLogs.unshift(record);
+      document.getElementById('scan-recent-list').innerHTML = recentSessionLogs.slice(0, 5).map(r => `
+        <div class="flex items-center justify-between py-1.5 border-b border-slate-100 last:border-0">
+          <span class="font-bold text-slate-800">${r.nama}</span>
+          <span class="text-[11px] font-semibold text-green-600">${r.waktu} (${r.confidence})</span>
+        </div>
+      `).join('');
+
+      if (IS_PREVIEW) {
+        absensiList.push(record);
+        updateDashboardStats();
+        showToast(`Absensi tercatat: ${siswa.nama}`, 'success');
+      } else {
+        google.script.run
+          .withSuccessHandler(() => {
+            absensiList.push(record);
+            updateDashboardStats();
+            showToast(`Tersimpan ke Sheet: ${siswa.nama}`, 'success');
+          })
+          .withFailureHandler(err => showToast('Gagal simpan absensi: ' + err.message, 'error'))
+          .recordAbsensi(record);
+      }
+    }
+
+    // ======================== ON LOAD ========================
+    window.onload = function() {
+      initPWA();
+      startClock();
+      lucide.createIcons();
+      const hint = document.getElementById('preview-hint');
+      if (hint && !IS_PREVIEW) hint.classList.add('hidden');
+    };
+  </script>
+</body>
+</html>
