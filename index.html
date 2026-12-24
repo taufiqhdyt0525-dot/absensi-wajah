@@ -419,6 +419,18 @@
           <p id="profile-role" class="text-xs font-semibold text-sky-600 mt-0.5">Administrator</p>
         </div>
 
+        <button onclick="document.getElementById('foto-input').click()" class="w-full py-3 rounded-2xl bg-sky-600 text-white font-bold text-sm active:scale-95 transition">Ganti Foto Profil</button>
+        <input id="foto-input" type="file" accept="image/*" class="hidden" onchange="gantiFoto(event)">
+
+        <div class="admin-only-btn bg-white rounded-2xl p-4 shadow-sm border border-slate-100 space-y-3">
+          <h3 class="text-sm font-bold text-slate-900">Jam Sekolah (WIB)</h3>
+          <div class="grid grid-cols-2 gap-3 text-xs font-semibold text-slate-600">
+            <label>Jam Masuk<input id="set-jam-masuk" type="time" value="07:00" class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50"></label>
+            <label>Jam Pulang<input id="set-jam-pulang" type="time" value="15:00" class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50"></label>
+          </div>
+          <button onclick="simpanJam()" class="w-full py-2.5 rounded-xl bg-green-600 text-white font-bold text-xs active:scale-95 transition">Simpan Jam</button>
+        </div>
+
         <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100 space-y-3">
           <div class="flex items-center justify-between text-sm">
             <span class="text-slate-600">Status Koneksi</span>
@@ -563,7 +575,9 @@
         verifyLogin: (u, p) => call('verifyLogin', [u, p]),
         getAllData: () => call('getAllData', []),
         saveSiswaWithFace: d => call('saveSiswaWithFace', [d]),
-        recordAbsensi: d => call('recordAbsensi', [d])
+        recordAbsensi: d => call('recordAbsensi', [d]),
+        saveFoto: d => call('saveFoto', [d]),
+        savePengaturan: d => call('savePengaturan', [d])
       };
     }
     window.google = { script: { get run() { return apiRunner(); } } };
@@ -670,7 +684,7 @@
     // ======================== UTILITAS ========================
     function getTodayISO() {
       const d = new Date();
-      return d.toISOString().split('T')[0];
+      return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
     }
 
     function getTimeNow() {
@@ -756,11 +770,9 @@
         document.getElementById('view-main').classList.remove('hidden');
 
         // Update UI Profil
-        const initials = user.nama.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase();
-        document.getElementById('user-avatar').textContent = initials;
+        tampilkanAvatar();
         document.getElementById('user-fullname').textContent = user.nama;
         document.getElementById('user-role-badge').textContent = `(${user.role})`;
-        document.getElementById('profile-avatar').textContent = initials;
         document.getElementById('profile-name').textContent = user.nama;
         document.getElementById('profile-role').textContent = user.role === 'Admin' ? 'Administrator' : 'Petugas Piket';
         document.getElementById('conn-mode-badge').textContent = IS_PREVIEW ? 'Mode Preview' : 'Terhubung GAS';
@@ -869,6 +881,7 @@
           if (res.success) {
             siswaList = res.siswa || [];
             absensiList = (res.absensi || []).map(rapikanAbsen);
+            terapkanPengaturan(res.pengaturan);
             updateDashboardStats();
             renderSiswaList();
             renderRekapList();
@@ -885,7 +898,7 @@
 
     function updateDashboardStats() {
       const today = getTodayISO();
-      const hadirToday = absensiList.filter(a => a.tanggal === today).length;
+      const hadirToday = absensiList.filter(a => a.tanggal === today && a.jenis !== 'Pulang').length;
       const wajahSiap = siswaList.filter(s => Array.isArray(s.descriptor) && s.descriptor.length === 128).length;
       document.getElementById('stat-hadir-today').textContent = hadirToday;
       document.getElementById('stat-total-wajah').textContent = wajahSiap;
@@ -1123,7 +1136,7 @@
             <p class="text-[11px] text-slate-500">${a.tanggal} • ${a.waktu}</p>
           </div>
           <div class="text-right">
-            <span class="text-[10px] font-bold px-2.5 py-1 rounded-full bg-green-100 text-green-700">${a.status}</span>
+            <span class="text-[10px] font-bold px-2.5 py-1 rounded-full bg-green-100 text-green-700">${a.jenis === 'Pulang' ? 'Pulang' : 'Masuk • ' + a.status}</span>
             <p class="text-[10px] text-slate-400 mt-1">Akurasi ${a.confidence}</p>
           </div>
         </div>
@@ -1137,8 +1150,8 @@
 
     function exportCSV() {
       if (absensiList.length === 0) return showToast('Tidak ada data untuk diunduh.', 'warning');
-      const header = ['ID', 'Tanggal', 'Waktu', 'ID_Siswa', 'Nama', 'Kelas', 'Status', 'Akurasi', 'Petugas'];
-      const rows = absensiList.map(a => [a.id, a.tanggal, a.waktu, a.idSiswa, `"${a.nama}"`, a.kelas, a.status, a.confidence, `"${a.petugas}"`].join(','));
+      const header = ['ID', 'Tanggal', 'Waktu', 'ID_Siswa', 'Nama', 'Kelas', 'Status', 'Akurasi', 'Petugas', 'Jenis'];
+      const rows = absensiList.map(a => [a.id, a.tanggal, a.waktu, a.idSiswa, `"${a.nama}"`, a.kelas, a.status, a.confidence, `"${a.petugas}"`, a.jenis || 'Masuk'].join(','));
       const csv = [header.join(','), ...rows].join('\n');
       const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
       const url = URL.createObjectURL(blob);
@@ -1227,44 +1240,112 @@
       cooldownMap[siswa.id] = now;
 
       const record = {
-        id: 'A' + String(now).slice(-5),
+        id: 'A' + now,
         tanggal: getTodayISO(),
         waktu: getTimeNow(),
         idSiswa: siswa.id,
         nama: siswa.nama,
         kelas: siswa.kelas,
-        status: 'Hadir',
         confidence: confidence,
         petugas: currentUser ? currentUser.nama : 'Sistem'
       };
 
+      if (IS_PREVIEW) {
+        const hariIni = absensiList.filter(a => a.tanggal === record.tanggal && a.idSiswa === siswa.id);
+        const jam = record.waktu.slice(0, 5);
+        const pulang = jam >= pengaturan.jamPulang;
+        if (hariIni.some(a => a.jenis === 'Pulang') || (!pulang && hariIni.length)) {
+          return showToast(`${siswa.nama} sudah absen.`, 'warning');
+        }
+        record.jenis = pulang ? 'Pulang' : 'Masuk';
+        record.status = pulang ? 'Pulang' : (jam <= pengaturan.jamMasuk ? 'Tepat Waktu' : 'Terlambat');
+        tampilkanHasil(record);
+      } else {
+        google.script.run
+          .withSuccessHandler(res => {
+            if (res.ditolak) return showToast(`${siswa.nama} ${res.message}`, 'warning');
+            tampilkanHasil(res.record);
+          })
+          .withFailureHandler(err => {
+            delete cooldownMap[siswa.id];
+            showToast('Gagal simpan absensi: ' + err.message, 'error');
+          })
+          .recordAbsensi(record);
+      }
+    }
+
+    function tampilkanHasil(record) {
+      absensiList.push(record);
+      updateDashboardStats();
       playBeep();
-      document.getElementById('scan-result-name').textContent = `${siswa.nama} (${siswa.kelas})`;
-      document.getElementById('scan-result-meta').textContent = `Hadir ${record.waktu} • Akurasi ${confidence}`;
+      document.getElementById('scan-result-name').textContent = `${record.nama} (${record.kelas})`;
+      document.getElementById('scan-result-meta').textContent = `Absen ${record.jenis} ${record.waktu} • ${record.status} • Akurasi ${record.confidence}`;
       document.getElementById('scan-result-card').classList.remove('hidden');
 
       recentSessionLogs.unshift(record);
       document.getElementById('scan-recent-list').innerHTML = recentSessionLogs.slice(0, 5).map(r => `
         <div class="flex items-center justify-between py-1.5 border-b border-slate-100 last:border-0">
           <span class="font-bold text-slate-800">${r.nama}</span>
-          <span class="text-[11px] font-semibold text-green-600">${r.waktu} (${r.confidence})</span>
+          <span class="text-[11px] font-semibold text-green-600">${r.jenis} ${r.waktu}</span>
         </div>
       `).join('');
+      showToast(`Absen ${record.jenis} tercatat: ${record.nama}`, 'success');
+    }
 
-      if (IS_PREVIEW) {
-        absensiList.push(record);
-        updateDashboardStats();
-        showToast(`Absensi tercatat: ${siswa.nama}`, 'success');
-      } else {
-        google.script.run
-          .withSuccessHandler(() => {
-            absensiList.push(record);
-            updateDashboardStats();
-            showToast(`Tersimpan ke Sheet: ${siswa.nama}`, 'success');
-          })
-          .withFailureHandler(err => showToast('Gagal simpan absensi: ' + err.message, 'error'))
-          .recordAbsensi(record);
-      }
+    // ======================== JAM SEKOLAH & FOTO PROFIL ========================
+    let pengaturan = { jamMasuk: '07:00', jamPulang: '15:00' };
+
+    function terapkanPengaturan(p) {
+      if (!p) return;
+      pengaturan = p;
+      [['set-jam-masuk', p.jamMasuk], ['set-jam-pulang', p.jamPulang]].forEach(([id, v]) => {
+        const el = document.getElementById(id);
+        if (document.activeElement !== el) el.value = v;
+      });
+    }
+
+    function simpanJam() {
+      const p = { jamMasuk: document.getElementById('set-jam-masuk').value, jamPulang: document.getElementById('set-jam-pulang').value };
+      if (!p.jamMasuk || !p.jamPulang || p.jamMasuk >= p.jamPulang) return showToast('Jam pulang harus lebih besar dari jam masuk.', 'warning');
+      const beres = () => { pengaturan = p; showToast('Jam sekolah disimpan.', 'success'); };
+      if (IS_PREVIEW) return beres();
+      google.script.run.withSuccessHandler(beres).savePengaturan(p);
+    }
+
+    function tampilkanAvatar() {
+      const inisial = currentUser.nama.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase();
+      ['user-avatar', 'profile-avatar'].forEach(id => {
+        const el = document.getElementById(id);
+        el.textContent = inisial;
+        if (String(currentUser.foto).startsWith('data:image/')) {
+          const img = new Image();
+          img.src = currentUser.foto;
+          img.className = 'w-full h-full rounded-full object-cover';
+          el.replaceChildren(img);
+        }
+      });
+    }
+
+    function gantiFoto(event) {
+      const file = event.target.files[0];
+      event.target.value = '';
+      if (!file) return;
+      const img = new Image();
+      img.onerror = () => showToast('File foto tidak bisa dibaca.', 'error');
+      img.onload = () => {
+        // Potong persegi dan kecilkan agar muat di satu sel Sheet
+        const c = document.createElement('canvas');
+        c.width = c.height = 160;
+        const s = Math.min(img.width, img.height);
+        c.getContext('2d').drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, 160, 160);
+        URL.revokeObjectURL(img.src);
+        const foto = c.toDataURL('image/jpeg', 0.8);
+        const beres = () => { currentUser.foto = foto; tampilkanAvatar(); showToast('Foto profil diperbarui.', 'success'); };
+        if (IS_PREVIEW) return beres();
+        showToast('Mengunggah foto...', 'info');
+        google.script.run.withSuccessHandler(beres).saveFoto(foto);
+      };
+      img.src = URL.createObjectURL(file);
     }
 
     // ======================== SINKRONISASI OTOMATIS ========================
@@ -1291,11 +1372,12 @@
           syncBusy = false;
           syncWarned = false;
           if (!currentUser || token !== apiToken) return;
-          const signature = JSON.stringify([res.siswa, res.absensi]);
+          const signature = JSON.stringify([res.siswa, res.absensi, res.pengaturan]);
           if (signature === syncSignature) return;
           syncSignature = signature;
           siswaList = res.siswa || [];
           absensiList = (res.absensi || []).map(rapikanAbsen);
+          terapkanPengaturan(res.pengaturan);
           updateDashboardStats();
           renderSiswaList();
           renderRekapList();
