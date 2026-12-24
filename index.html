@@ -868,7 +868,7 @@
         .withSuccessHandler(res => {
           if (res.success) {
             siswaList = res.siswa || [];
-            absensiList = res.absensi || [];
+            absensiList = (res.absensi || []).map(rapikanAbsen);
             updateDashboardStats();
             renderSiswaList();
             renderRekapList();
@@ -908,13 +908,19 @@
         document.getElementById('scan-dot').className = 'w-2 h-2 rounded-full bg-green-400 animate-pulse';
         document.getElementById('scan-status-text').textContent = 'Kamera Live Aktif • Memindai...';
 
-        const registered = siswaList.filter(s => Array.isArray(s.descriptor) && s.descriptor.length === 128);
-        const faceMatcher = registered.length > 0
-          ? new faceapi.FaceMatcher(registered.map(s => new faceapi.LabeledFaceDescriptors(s.id, [new Float32Array(s.descriptor)])), 0.55)
-          : null;
+        let faceSource = null, faceMatcher = null;
+        const refreshMatcher = () => {
+          if (faceSource === siswaList) return;
+          faceSource = siswaList;
+          const registered = siswaList.filter(s => Array.isArray(s.descriptor) && s.descriptor.length === 128);
+          faceMatcher = registered.length > 0
+            ? new faceapi.FaceMatcher(registered.map(s => new faceapi.LabeledFaceDescriptors(s.id, [new Float32Array(s.descriptor)])), 0.55)
+            : null;
+        };
 
         scanInterval = setInterval(async () => {
           if (!video.videoWidth) return;
+          refreshMatcher();
           const detections = await faceapi
             .detectAllFaces(video, new faceapi.TinyFaceDetectorOptions())
             .withFaceLandmarks()
@@ -1260,6 +1266,52 @@
           .recordAbsensi(record);
       }
     }
+
+    // ======================== SINKRONISASI OTOMATIS ========================
+    const SYNC_MS = 10000;
+    let syncBusy = false, syncSignature = '', syncWarned = false;
+
+    // Sheets bisa mengembalikan tanggal/jam sebagai teks Date panjang
+    function rapikanAbsen(a) {
+      let tanggal = a.tanggal;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(tanggal)) {
+        const d = new Date(tanggal);
+        if (!isNaN(d)) tanggal = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+      }
+      const jam = String(a.waktu).match(/\d{1,2}:\d{2}(:\d{2})?/);
+      return Object.assign({}, a, { tanggal, waktu: jam ? jam[0] : a.waktu });
+    }
+
+    function autoSync() {
+      if (IS_PREVIEW || !currentUser || !apiToken || syncBusy || document.hidden) return;
+      syncBusy = true;
+      const token = apiToken;
+      google.script.run
+        .withSuccessHandler(res => {
+          syncBusy = false;
+          syncWarned = false;
+          if (!currentUser || token !== apiToken) return;
+          const signature = JSON.stringify([res.siswa, res.absensi]);
+          if (signature === syncSignature) return;
+          syncSignature = signature;
+          siswaList = res.siswa || [];
+          absensiList = (res.absensi || []).map(rapikanAbsen);
+          updateDashboardStats();
+          renderSiswaList();
+          renderRekapList();
+          lucide.createIcons();
+        })
+        .withFailureHandler(err => {
+          syncBusy = false;
+          if (!syncWarned) showToast('Sinkron otomatis gagal: ' + err.message, 'warning');
+          syncWarned = true;
+        })
+        .getAllData();
+    }
+
+    setInterval(autoSync, SYNC_MS);
+    document.addEventListener('visibilitychange', autoSync);
+    window.addEventListener('online', autoSync);
 
     // ======================== ON LOAD ========================
     window.onload = function() {
