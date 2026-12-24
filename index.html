@@ -171,7 +171,7 @@
           <div class="bg-white rounded-3xl p-4 shadow-md shadow-sky-900/5">
             <div class="flex items-center justify-between mb-4">
               <div class="flex items-center gap-3">
-                <div class="w-12 h-12 rounded-full bg-sky-100 border-2 border-sky-500 flex items-center justify-center text-sky-700 font-extrabold text-lg shrink-0" id="user-avatar">
+                <div class="w-12 h-12 rounded-full bg-sky-100 border-2 border-sky-500 flex items-center justify-center text-sky-700 font-extrabold text-lg shrink-0" id="user-avatar" onclick="document.getElementById('foto-input').click()" title="Ketuk untuk ganti foto">
                   AD
                 </div>
                 <div>
@@ -412,14 +412,14 @@
       <!-- ================ TAB 5: PROFIL & PENGATURAN ================ -->
       <div id="tab-profile" class="hidden flex-1 flex flex-col bg-[#F8FAFC] p-4 space-y-4">
         <div class="bg-white rounded-3xl p-5 shadow-sm border border-slate-100 text-center mt-4">
-          <div id="profile-avatar" class="w-20 h-20 mx-auto rounded-full bg-sky-100 border-4 border-sky-500 text-sky-700 font-extrabold text-2xl flex items-center justify-center mb-3">
+          <div id="profile-avatar" onclick="document.getElementById('foto-input').click()" title="Ketuk untuk ganti foto" class="w-20 h-20 mx-auto rounded-full bg-sky-100 border-4 border-sky-500 text-sky-700 font-extrabold text-2xl flex items-center justify-center mb-3">
             AD
           </div>
           <h2 id="profile-name" class="text-lg font-bold text-slate-900">Admin Sekolah</h2>
           <p id="profile-role" class="text-xs font-semibold text-sky-600 mt-0.5">Administrator</p>
         </div>
 
-        <button onclick="document.getElementById('foto-input').click()" class="w-full py-3 rounded-2xl bg-sky-600 text-white font-bold text-sm active:scale-95 transition">Ganti Foto Profil</button>
+        <button onclick="document.getElementById('foto-input').click()" class="w-full py-3 rounded-2xl bg-sky-600 text-white font-bold text-sm active:scale-95 transition">📷 Ganti Foto Profil</button>
         <input id="foto-input" type="file" accept="image/*" class="hidden" onchange="gantiFoto(event)">
 
         <div class="admin-only-btn bg-white rounded-2xl p-4 shadow-sm border border-slate-100 space-y-3">
@@ -449,6 +449,7 @@
         <button onclick="logout()" class="w-full py-3.5 rounded-2xl bg-rose-50 text-rose-600 border border-rose-200 font-bold text-sm active:scale-95 transition flex items-center justify-center gap-2">
           <i data-lucide="log-out" class="w-4 h-4"></i> Keluar Aplikasi
         </button>
+        <p class="text-center text-[10px] text-slate-400">Versi 2.1</p>
       </div>
 
       <!-- ======================== BOTTOM NAVIGATION BAR ======================== -->
@@ -1250,20 +1251,21 @@
         petugas: currentUser ? currentUser.nama : 'Sistem'
       };
 
+      const hariIni = absensiList.filter(a => a.tanggal === record.tanggal && a.idSiswa === siswa.id);
+      const jam = record.waktu.slice(0, 5);
+      const pulang = jam >= pengaturan.jamPulang;
+      if (hariIni.some(a => a.jenis === 'Pulang')) return tolakAbsen(siswa, 'Sudah absen pulang hari ini.');
+      if (!pulang && hariIni.length) return tolakAbsen(siswa, `Sudah absen masuk. Pulang mulai ${pengaturan.jamPulang}.`);
+
       if (IS_PREVIEW) {
-        const hariIni = absensiList.filter(a => a.tanggal === record.tanggal && a.idSiswa === siswa.id);
-        const jam = record.waktu.slice(0, 5);
-        const pulang = jam >= pengaturan.jamPulang;
-        if (hariIni.some(a => a.jenis === 'Pulang') || (!pulang && hariIni.length)) {
-          return showToast(`${siswa.nama} sudah absen.`, 'warning');
-        }
         record.jenis = pulang ? 'Pulang' : 'Masuk';
         record.status = pulang ? 'Pulang' : (jam <= pengaturan.jamMasuk ? 'Tepat Waktu' : 'Terlambat');
         tampilkanHasil(record);
       } else {
         google.script.run
           .withSuccessHandler(res => {
-            if (res.ditolak) return showToast(`${siswa.nama} ${res.message}`, 'warning');
+            if (res.ditolak) return tolakAbsen(siswa, res.message);
+            if (!res.record) return showToast('Code.gs belum versi baru. Deploy ulang Apps Script.', 'error');
             tampilkanHasil(res.record);
           })
           .withFailureHandler(err => {
@@ -1274,7 +1276,25 @@
       }
     }
 
+    function warnaHasil(ditolak) {
+      const card = document.getElementById('scan-result-card');
+      card.classList.toggle('border-rose-500', ditolak);
+      card.classList.toggle('border-green-200', !ditolak);
+      const meta = document.getElementById('scan-result-meta');
+      meta.classList.toggle('text-rose-600', ditolak);
+      meta.classList.toggle('text-green-700', !ditolak);
+      card.classList.remove('hidden');
+    }
+
+    function tolakAbsen(siswa, alasan) {
+      document.getElementById('scan-result-name').textContent = `${siswa.nama} (${siswa.kelas})`;
+      document.getElementById('scan-result-meta').textContent = `DITOLAK • ${alasan}`;
+      warnaHasil(true);
+      showToast(`Ditolak: ${siswa.nama}. ${alasan}`, 'error');
+    }
+
     function tampilkanHasil(record) {
+      warnaHasil(false);
       absensiList.push(record);
       updateDashboardStats();
       playBeep();
